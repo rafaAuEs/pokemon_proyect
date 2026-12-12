@@ -1,6 +1,7 @@
 "use strict";
 
 const User = require('../models/User');
+const { BASE_TEAM } = require('../config/baseTeam');
 const jwt = require('jsonwebtoken');
 
 exports.registerUser = async (req, res) => {
@@ -8,8 +9,8 @@ exports.registerUser = async (req, res) => {
         const { username, email, password } = req.body;
         
         // Creamos una nueva instancia del modelo User con el equipo inicial
-        const starterTeam = ['pikachu', 'mew', 'venusaur', 'snorlax', 'blastoise', 'charizard'];
-        const newUser = new User({ username, email, password, pokemonTeam: starterTeam });
+        // Equipo base débil: hay que capturar Pokémon en la hierba para avanzar (spec RF2.11).
+        const newUser = new User({ username, email, password, pokemonTeam: [...BASE_TEAM] });
         
         // Lo guardamos en MongoDB Atlas
         await newUser.save();
@@ -115,7 +116,10 @@ exports.removePokemonFromTeam = async (req, res) => {
 
         // Filtramos el array con operación nativa MongoDB
         const nombreEnMinusculas = pokemonName.toLowerCase();
-        await User.findByIdAndUpdate(userId, { $pull: { pokemonTeam: nombreEnMinusculas } });
+        await User.findByIdAndUpdate(userId, {
+            $pull: { pokemonTeam: nombreEnMinusculas },
+            $unset: { [`pokemonMovesets.${nombreEnMinusculas}`]: '' }
+        });
         const updated = await User.findById(userId);
 
         res.status(200).json({ 
@@ -242,7 +246,10 @@ exports.releaseFromBox = async (req, res) => {
         if (!(user.pokemonBox || []).includes(name))
             return res.status(400).json({ message: `${name.toUpperCase()} no está en el PC.` });
 
-        await User.findByIdAndUpdate(userId, { $pull: { pokemonBox: name } });
+        await User.findByIdAndUpdate(userId, {
+            $pull: { pokemonBox: name },
+            $unset: { [`pokemonMovesets.${name}`]: '' }
+        });
         const refreshed = await User.findById(userId);
         res.status(200).json({
             message: `${name.toUpperCase()} ha sido liberado. ¡Adiós para siempre!`,

@@ -32,11 +32,9 @@ function calculateStats(baseStats, level) {
 function addExperience(pokemonInstance, baseStats, expGain) {
     pokemonInstance.experience += expGain;
     
-    // Umbral de experiencia simple: level^3
-    const nextLevelExp = Math.pow(pokemonInstance.level + 1, 3);
-    
+    // Umbral de experiencia simple: (nivel + 1)^3, recalculado tras cada subida
     let leveledUp = false;
-    while (pokemonInstance.experience >= nextLevelExp) {
+    while (pokemonInstance.experience >= Math.pow(pokemonInstance.level + 1, 3)) {
         pokemonInstance.level++;
         leveledUp = true;
     }

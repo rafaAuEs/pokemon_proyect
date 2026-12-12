@@ -1,19 +1,110 @@
 import React, { useState } from 'react';
 import {
+  Pressable,
   StyleSheet,
   Text,
   View,
-  TouchableOpacity,
   Image,
   Modal,
   ScrollView,
   SafeAreaView,
+  useWindowDimensions,
 } from 'react-native';
 import { StatusBar } from 'expo-status-bar';
 import { LinearGradient } from 'expo-linear-gradient';
+import Pokeball from '../components/Pokeball';
+import PokeLogo from '../components/PokeLogo';
+import { THEME, cardShadow, getArenaScene } from '../theme/modern';
+import { LEVELS_PER_ZONE, TOTAL_LEVELS, getLevelInfo } from '../utils/levelProgress';
 
 const spriteUri = (name) =>
   `https://img.pokemondb.net/sprites/home/normal/${(name || '').toLowerCase()}.png`;
+
+const formatName = (name) => {
+  const clean = (name || '').replace(/-/g, ' ');
+  return clean.charAt(0).toUpperCase() + clean.slice(1);
+};
+
+function Card({ children, style }) {
+  return <View style={[styles.card, style]}>{children}</View>;
+}
+
+const BUTTON_VARIANTS = {
+  primary: { backgroundColor: THEME.actionRed },
+  success: { backgroundColor: THEME.green },
+  info: { backgroundColor: THEME.blue },
+  danger: { backgroundColor: THEME.redDark },
+  ghost: { backgroundColor: THEME.cardRaised },
+  link: { backgroundColor: 'transparent' },
+};
+
+const TEAM_SIZE = 6;
+
+// Con `hint`: segunda línea que explica qué hace el botón (spec RF6.11).
+function Button({ label, hint, onPress, disabled, accessibilityLabel, style, textStyle, variant = 'ghost' }) {
+  return (
+    <Pressable
+      accessibilityRole="button"
+      accessibilityLabel={`${accessibilityLabel || label}${hint ? `. ${hint}` : ''}`}
+      accessibilityState={{ disabled }}
+      disabled={disabled}
+      onPress={onPress}
+      style={({ hovered, pressed, focused }) => [
+        styles.button,
+        BUTTON_VARIANTS[variant],
+        variant !== 'ghost' && variant !== 'link' && styles.buttonRaised,
+        hovered && !disabled && styles.buttonHover,
+        focused && styles.focusRing,
+        pressed && !disabled && styles.buttonPressed,
+        disabled && styles.buttonDisabled,
+        hint && styles.buttonWithHint,
+        style,
+      ]}
+    >
+      <Text style={[styles.buttonText, textStyle]} numberOfLines={1}>
+        {label}
+      </Text>
+      {hint ? <Text style={styles.buttonHint} numberOfLines={1}>{hint}</Text> : null}
+    </Pressable>
+  );
+}
+
+// Ruta de la zona: 10 casillas, la primera es el punto de control y la última el líder.
+function ZoneRoute({ info }) {
+  const steps = Array.from({ length: LEVELS_PER_ZONE }, (_, index) => index + 1);
+  return (
+    <View style={styles.routeWrap}>
+    <View style={styles.route} accessibilityLabel={`Nivel ${info.stepInZone} de ${LEVELS_PER_ZONE} en ${info.zoneName}`}>
+      {steps.map((step) => {
+        const done = step < info.stepInZone;
+        const current = step === info.stepInZone;
+        const isCheckpoint = step === 1;
+        const isLeader = step === LEVELS_PER_ZONE;
+        return (
+          <View
+            key={step}
+            style={[
+              styles.routeStep,
+              done && styles.routeStepDone,
+              isLeader && styles.routeStepLeader,
+              current && styles.routeStepCurrent,
+            ]}
+          >
+            <Text style={[styles.routeStepText, (done || current) && styles.routeStepTextOn]}>
+              {isLeader ? '★' : isCheckpoint ? '⚑' : step}
+            </Text>
+          </View>
+        );
+      })}
+    </View>
+      <View style={styles.routeLegend}>
+        <Text style={styles.routeLegendText}>⚑ Punto de control</Text>
+        <Text style={styles.routeLegendText}>Estás aquí: nivel {info.level}</Text>
+        <Text style={styles.routeLegendText}>★ Líder</Text>
+      </View>
+    </View>
+  );
+}
 
 export default function HomeScreen({
   user,
@@ -28,11 +119,16 @@ export default function HomeScreen({
   const [showTeamManager, setShowTeamManager] = useState(false);
   const [showPC, setShowPC] = useState(false);
   const [releaseConfirm, setReleaseConfirm] = useState(null);
+  const { width } = useWindowDimensions();
 
   const team = user?.pokemonTeam || [];
   const box = user?.pokemonBox || [];
   const level = user?.levelProgress || 1;
-  const initial = (user?.username || '?').charAt(0).toUpperCase();
+  const info = getLevelInfo(level);
+  const scene = getArenaScene(info.zoneIndex);
+  const wideLayout = width >= 820;
+  const compactLayout = width < 400;
+  const progress = `${Math.round(((level - 1) / TOTAL_LEVELS) * 100)}%`;
 
   const confirmRelease = () => {
     const name = releaseConfirm;
@@ -41,426 +137,481 @@ export default function HomeScreen({
   };
 
   return (
-    <LinearGradient
-      colors={['#7EC8E3', '#C8E6C9', '#F4F1DE']}
-      start={{ x: 0.1, y: 0 }}
-      end={{ x: 0.9, y: 1 }}
-      style={styles.gradient}
-    >
-      <StatusBar style="dark" />
+    <View style={styles.background}>
+      <StatusBar style="light" />
       <SafeAreaView style={styles.safe}>
         <ScrollView
-          contentContainerStyle={styles.scroll}
+          contentContainerStyle={[styles.scroll, wideLayout && styles.scrollWide]}
           showsVerticalScrollIndicator={false}
         >
-          <View style={styles.headerCard}>
-            <View style={styles.avatar}>
-              <Text style={styles.avatarLetter}>{initial}</Text>
-            </View>
-            <View style={styles.headerText}>
-              <Text style={styles.hello}>¡Hola!</Text>
-              <Text style={styles.username} numberOfLines={1}>
-                {user?.username}
-              </Text>
+          <LinearGradient
+            colors={[THEME.red, '#8E1F0A']}
+            start={{ x: 0, y: 0 }}
+            end={{ x: 1, y: 1 }}
+            style={styles.header}
+          >
+            <View style={styles.brandGroup}>
+              <Pokeball size={40} />
+              <View style={styles.brandText}>
+                <PokeLogo size={28} />
+                <Text style={styles.brandCaption} numberOfLines={1}>
+                  Entrenador {user?.username || ''}
+                </Text>
+              </View>
             </View>
             <View style={styles.levelBadge}>
               <Text style={styles.levelLabel}>NIVEL</Text>
-              <Text style={styles.levelValue}>{level}</Text>
+              <Text style={styles.levelValue}>
+                {level}<Text style={styles.levelTotal}>/{TOTAL_LEVELS}</Text>
+              </Text>
             </View>
-          </View>
-
-          <View style={styles.card}>
-            <Text style={styles.cardEyebrow}>ENTRENADOR</Text>
-            <Text style={styles.cardTitle}>Estado del entrenador</Text>
-            <View style={styles.progressTrack}>
-              <View style={[styles.progressFill, { width: `${Math.min(level * 10, 100)}%` }]} />
-            </View>
-            <Text style={styles.progressHint}>Progreso de gimnasios · Nivel {level}</Text>
-          </View>
-
-          <View style={styles.card}>
-            <View style={styles.cardHeader}>
-              <View>
-                <Text style={styles.cardEyebrow}>EQUIPO</Text>
-                <Text style={styles.cardTitle}>Mi equipo ({team.length}/6)</Text>
+            <View style={styles.progressBlock}>
+              <View style={styles.progressTrack}>
+                <View style={[styles.progressFill, { width: progress }]} />
               </View>
-              {team.length > 1 && (
-                <TouchableOpacity
-                  style={styles.ghostBtn}
-                  onPress={() => setShowTeamManager((p) => !p)}
-                >
-                  <Text style={styles.ghostBtnText}>
-                    {showTeamManager ? 'Listo' : 'Ordenar'}
+              <Text style={styles.progressText}>Aventura completada: {progress}</Text>
+            </View>
+          </LinearGradient>
+
+          <View style={[styles.contentGrid, wideLayout && styles.contentGridWide]}>
+            <View style={[styles.column, wideLayout && styles.primaryColumnWide]}>
+              <View style={[styles.zoneCard, cardShadow]}>
+                <LinearGradient colors={scene.sky} style={StyleSheet.absoluteFill} />
+                <LinearGradient
+                  colors={['rgba(10, 15, 28, 0.15)', 'rgba(10, 15, 28, 0.88)']}
+                  style={StyleSheet.absoluteFill}
+                />
+                <View style={styles.zoneContent}>
+                  <View style={styles.zoneChip}>
+                    <Text style={styles.zoneChipText}>ZONA {info.zoneIndex + 1} / 10</Text>
+                  </View>
+                  <Text style={styles.zoneTitle} accessibilityRole="header">{info.zoneName}</Text>
+                  <ZoneRoute info={info} />
+                  <Text style={styles.zoneFact}>
+                    {info.isLeaderLevel
+                      ? `★ ¡El ${info.leaderName} te espera!`
+                      : `★ ${info.leaderName} en el nivel ${info.leaderLevel} · faltan ${info.levelsToLeader}`}
                   </Text>
-                </TouchableOpacity>
-              )}
+                  <Text style={styles.hintTextLight}>
+                    Si pierdes un combate vuelves al nivel {info.checkpointLevel}. Vence al líder para fijar el siguiente punto de control.
+                  </Text>
+                </View>
+              </View>
+
+              <Card>
+                <Text style={styles.cardTitle} accessibilityRole="header">¿Qué hacemos?</Text>
+                <Button
+                  label="🌿  Explorar hierba alta"
+                  hint="Captura Pokémon para tu equipo"
+                  accessibilityLabel="Explorar hierba alta"
+                  onPress={onExplore}
+                  variant="success"
+                  style={styles.menuButton}
+                  textStyle={styles.menuButtonText}
+                />
+                <Button
+                  label={info.isLeaderLevel ? '★  Retar al líder' : '⚔  Retar al jefe'}
+                  hint={info.isLeaderLevel
+                    ? 'Gana para fijar el siguiente punto de control'
+                    : `Gana para pasar al nivel ${Math.min(level + 1, TOTAL_LEVELS)}`}
+                  accessibilityLabel={info.isLeaderLevel ? `Retar al ${info.leaderName}` : 'Retar al jefe del nivel'}
+                  onPress={onGym}
+                  variant="primary"
+                  style={styles.menuButton}
+                  textStyle={styles.menuButtonText}
+                />
+              </Card>
             </View>
 
-            {team.length === 0 ? (
-              <Text style={styles.emptyText}>Sin Pokémon. ¡Sal a explorar!</Text>
-            ) : showTeamManager ? (
-              <View style={styles.managerWrap}>
-                <Text style={styles.helperText}>
-                  El primer Pokémon de la lista será el que entre a combatir.
-                </Text>
-                {team.map((name, index) => (
-                  <View key={name} style={styles.row}>
-                    <Image source={{ uri: spriteUri(name) }} style={styles.rowSprite} resizeMode="contain" />
+            <View style={[styles.column, wideLayout && styles.secondaryColumnWide]}>
+              <Card>
+                <View style={styles.cardHeader}>
+                  <Text style={styles.cardTitle} accessibilityRole="header">Equipo <Text style={styles.cardCount}>{team.length}/{TEAM_SIZE}</Text></Text>
+                  {team.length > 1 && (
+                    <Button
+                      label={showTeamManager ? 'Listo' : 'Ordenar'}
+                      onPress={() => setShowTeamManager((p) => !p)}
+                      style={styles.smallButton}
+                      textStyle={styles.smallButtonText}
+                    />
+                  )}
+                </View>
+
+                {team.length === 0 ? (
+                  <Text style={styles.bodyText}>Sin Pokémon. ¡Sal a explorar!</Text>
+                ) : showTeamManager ? (
+                  <View style={styles.managerWrap}>
+                    <Text style={styles.hintText}>
+                      El primer Pokémon de la lista será el que entre a combatir.
+                    </Text>
+                    {team.map((name, index) => (
+                      <View
+                        key={name}
+                        style={[styles.row, compactLayout && styles.rowCompact]}
+                      >
+                        <Text style={styles.rowIndex}>{index + 1}</Text>
+                        <Image
+                          source={{ uri: spriteUri(name) }}
+                          style={styles.rowSprite}
+                          resizeMode="contain"
+                        />
+                        <View style={styles.rowInfo}>
+                          <Text style={styles.rowName} numberOfLines={1}>{formatName(name)}</Text>
+                          {index === 0 && <Text style={styles.rowTag}>SALE PRIMERO</Text>}
+                        </View>
+                        <View style={[styles.rowActions, compactLayout && styles.rowActionsCompact]}>
+                          <Button
+                            label="▲"
+                            accessibilityLabel={`Mover a ${name} una posición arriba`}
+                            onPress={() => onReorder(index, -1)}
+                            disabled={index === 0}
+                            style={styles.iconButton}
+                          />
+                          <Button
+                            label="▼"
+                            accessibilityLabel={`Mover a ${name} una posición abajo`}
+                            onPress={() => onReorder(index, 1)}
+                            disabled={index === team.length - 1}
+                            style={styles.iconButton}
+                          />
+                          <Button
+                            label="PC"
+                            accessibilityLabel={`Enviar a ${name} al PC`}
+                            onPress={() => onMoveToBox(name)}
+                            disabled={team.length <= 1}
+                            style={styles.iconButton}
+                          />
+                        </View>
+                      </View>
+                    ))}
+                  </View>
+                ) : (
+                  <View style={styles.teamGrid}>
+                    {team.map((name, index) => (
+                      <View key={name} style={[styles.teamSlot, index === 0 && styles.teamSlotLeader]}>
+                        <View style={styles.teamSpriteWrap}>
+                          <Image
+                            source={{ uri: spriteUri(name) }}
+                            style={styles.teamSprite}
+                            resizeMode="contain"
+                          />
+                        </View>
+                        <Text style={styles.teamName} numberOfLines={1}>{formatName(name)}</Text>
+                        {index === 0 && (
+                          <View style={styles.leadChip}>
+                            <Text style={styles.leadChipText}>SALE 1º</Text>
+                          </View>
+                        )}
+                      </View>
+                    ))}
+                    {Array.from({ length: Math.max(0, TEAM_SIZE - team.length) }, (_, index) => (
+                      <View key={`empty-${index}`} style={[styles.teamSlot, styles.teamSlotEmpty]}>
+                        <View style={styles.teamSpriteWrap}>
+                          <Text style={styles.emptySlotHint}>Captura en la hierba</Text>
+                        </View>
+                        <Text style={styles.emptySlotName}>Hueco libre</Text>
+                      </View>
+                    ))}
+                  </View>
+                )}
+              </Card>
+
+              {box.length > 0 && (
+                <View style={[styles.pcCard, cardShadow]}>
+                  <Pressable
+                    accessibilityRole="button"
+                    accessibilityLabel={`PC de Bill, ${box.length} Pokémon guardados`}
+                    accessibilityState={{ expanded: showPC }}
+                    onPress={() => setShowPC((p) => !p)}
+                    style={({ hovered, focused }) => [
+                      styles.pcRow,
+                      hovered && styles.pcRowHover,
+                      focused && styles.focusRing,
+                    ]}
+                  >
+                    <Text style={styles.pcIcon}>🖥</Text>
                     <View style={styles.rowInfo}>
-                      <Text style={styles.rowName}>{name.toUpperCase()}</Text>
-                      {index === 0 && <Text style={styles.leaderTag}>Líder de combate</Text>}
+                      <Text style={styles.rowName}>PC de Bill</Text>
+                      <Text style={styles.pcCount}>
+                        {box.length} Pokémon guardado{box.length === 1 ? '' : 's'}
+                      </Text>
                     </View>
-                    <View style={styles.rowActions}>
-                      <TouchableOpacity
-                        style={[styles.iconBtn, index === 0 && styles.iconBtnDisabled]}
-                        onPress={() => onReorder(index, -1)}
-                        disabled={index === 0}
-                      >
-                        <Text style={styles.iconBtnText}>▲</Text>
-                      </TouchableOpacity>
-                      <TouchableOpacity
-                        style={[styles.iconBtn, index === team.length - 1 && styles.iconBtnDisabled]}
-                        onPress={() => onReorder(index, 1)}
-                        disabled={index === team.length - 1}
-                      >
-                        <Text style={styles.iconBtnText}>▼</Text>
-                      </TouchableOpacity>
-                      <TouchableOpacity
-                        style={[styles.iconBtn, styles.iconBtnBox, team.length <= 1 && styles.iconBtnDisabled]}
-                        onPress={() => onMoveToBox(name)}
-                        disabled={team.length <= 1}
-                      >
-                        <Text style={styles.iconBtnText}>PC</Text>
-                      </TouchableOpacity>
-                    </View>
-                  </View>
-                ))}
-              </View>
-            ) : (
-              <View style={styles.teamGrid}>
-                {team.map((name, index) => (
-                  <View key={name} style={styles.teamSlot}>
-                    <View style={styles.spriteRing}>
-                      <Image source={{ uri: spriteUri(name) }} style={styles.teamSprite} resizeMode="contain" />
-                    </View>
-                    <Text style={styles.teamName} numberOfLines={1}>{name.toUpperCase()}</Text>
-                    {index === 0 && <Text style={styles.leaderDot}>Líder</Text>}
-                  </View>
-                ))}
-              </View>
-            )}
-          </View>
+                    <Text style={styles.pcChevron}>{showPC ? '▴' : '▾'}</Text>
+                  </Pressable>
 
-          {box.length > 0 && (
-            <View style={styles.card}>
-              <TouchableOpacity
-                style={styles.cardHeader}
-                onPress={() => setShowPC((p) => !p)}
-                activeOpacity={0.8}
-              >
-                <View>
-                  <Text style={styles.cardEyebrow}>ALMACÉN</Text>
-                  <Text style={styles.cardTitle}>PC de Bill ({box.length})</Text>
-                </View>
-                <View style={styles.ghostBtn}>
-                  <Text style={styles.ghostBtnText}>{showPC ? 'Cerrar' : 'Ver'}</Text>
-                </View>
-              </TouchableOpacity>
-
-              {showPC && (
-                <View style={styles.managerWrap}>
-                  <Text style={styles.helperText}>
-                    Pokémon guardados. Muévelos al equipo si tienes hueco (máx. 6).
-                  </Text>
-                  {box.map((name) => (
-                    <View key={name} style={styles.row}>
-                      <Image source={{ uri: spriteUri(name) }} style={styles.rowSprite} resizeMode="contain" />
-                      <Text style={[styles.rowName, { flex: 1 }]}>{name.toUpperCase()}</Text>
-                      <TouchableOpacity
-                        style={[styles.pillBtn, styles.pillGreen, team.length >= 6 && styles.pillDisabled]}
-                        onPress={() => onMoveToTeam(name)}
-                        disabled={team.length >= 6}
-                      >
-                        <Text style={styles.pillBtnText}>Equipo</Text>
-                      </TouchableOpacity>
-                      <TouchableOpacity
-                        style={[styles.pillBtn, styles.pillRed]}
-                        onPress={() => setReleaseConfirm(name)}
-                      >
-                        <Text style={styles.pillBtnText}>Soltar</Text>
-                      </TouchableOpacity>
+                  {showPC && (
+                    <View style={[styles.managerWrap, styles.pcList]}>
+                      <Text style={styles.hintText}>
+                        Muévelos al equipo si tienes hueco (máx. {TEAM_SIZE}).
+                      </Text>
+                      {box.map((name) => (
+                        <View key={name} style={styles.row}>
+                          <Image source={{ uri: spriteUri(name) }} style={styles.rowSprite} resizeMode="contain" />
+                          <View style={styles.rowInfo}>
+                            <Text style={styles.rowName} numberOfLines={1}>{formatName(name)}</Text>
+                          </View>
+                          <View style={styles.rowActions}>
+                            <Button
+                              label="Equipo"
+                              accessibilityLabel={`Devolver a ${name} al equipo`}
+                              onPress={() => onMoveToTeam(name)}
+                              disabled={team.length >= TEAM_SIZE}
+                              variant="info"
+                              style={styles.pillButton}
+                              textStyle={styles.smallButtonText}
+                            />
+                            <Button
+                              label="Soltar"
+                              accessibilityLabel={`Soltar a ${name}`}
+                              onPress={() => setReleaseConfirm(name)}
+                              variant="danger"
+                              style={styles.pillButton}
+                              textStyle={styles.smallButtonText}
+                            />
+                          </View>
+                        </View>
+                      ))}
                     </View>
-                  ))}
+                  )}
                 </View>
               )}
             </View>
-          )}
+          </View>
 
-          <TouchableOpacity style={styles.exploreBtn} onPress={onExplore} activeOpacity={0.85}>
-            <Text style={styles.exploreBtnText}>Explorar hierba alta</Text>
-          </TouchableOpacity>
-
-          <TouchableOpacity style={styles.gymBtn} onPress={onGym} activeOpacity={0.85}>
-            <Text style={styles.gymBtnText}>Gimnasio · Líder</Text>
-          </TouchableOpacity>
-
-          <TouchableOpacity onPress={onLogout} style={styles.logoutBtn}>
-            <Text style={styles.logoutText}>Cerrar sesión</Text>
-          </TouchableOpacity>
+          <Button
+            label="Cerrar sesión"
+            onPress={onLogout}
+            variant="link"
+            style={styles.logoutButton}
+            textStyle={styles.logoutText}
+          />
         </ScrollView>
       </SafeAreaView>
 
       <Modal transparent animationType="fade" visible={releaseConfirm !== null}>
         <View style={styles.modalBackdrop}>
-          <View style={styles.modalCard}>
-            <Text style={styles.modalTitle}>¿Soltar Pokémon?</Text>
+          <Card style={styles.modalCard}>
+            <Text style={styles.cardTitle}>¿Soltar Pokémon?</Text>
             <Image
               source={{ uri: spriteUri(releaseConfirm) }}
               style={styles.modalSprite}
               resizeMode="contain"
             />
-            <Text style={styles.modalBody}>
-              ¿Seguro que quieres soltar a{' '}
-              <Text style={styles.modalName}>{(releaseConfirm || '').toUpperCase()}</Text>
-              ? Esta acción es permanente.
+            <Text style={[styles.bodyText, styles.centerText]}>
+              ¿Seguro que quieres soltar a {formatName(releaseConfirm)}? Es permanente.
             </Text>
             <View style={styles.modalActions}>
-              <TouchableOpacity
-                style={[styles.modalBtn, styles.modalBtnGhost]}
-                onPress={() => setReleaseConfirm(null)}
-              >
-                <Text style={styles.modalBtnGhostText}>Cancelar</Text>
-              </TouchableOpacity>
-              <TouchableOpacity
-                style={[styles.modalBtn, styles.modalBtnDanger]}
-                onPress={confirmRelease}
-              >
-                <Text style={styles.modalBtnDangerText}>Soltar</Text>
-              </TouchableOpacity>
+              <Button label="No" onPress={() => setReleaseConfirm(null)} style={styles.modalButton} />
+              <Button label="Sí, soltar" onPress={confirmRelease} variant="danger" style={styles.modalButton} />
             </View>
-          </View>
+          </Card>
         </View>
       </Modal>
-    </LinearGradient>
+    </View>
   );
 }
 
-const cardShadow = {
-  shadowColor: '#1B4F72',
-  shadowOffset: { width: 0, height: 8 },
-  shadowOpacity: 0.12,
-  shadowRadius: 16,
-  elevation: 6,
-};
+const bold = { color: THEME.text, fontWeight: '800' };
 
 const styles = StyleSheet.create({
-  gradient: { flex: 1 },
+  background: { flex: 1, backgroundColor: THEME.appBg },
   safe: { flex: 1 },
-  scroll: { paddingHorizontal: 20, paddingTop: 16, paddingBottom: 36 },
-
-  headerCard: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    backgroundColor: 'rgba(255,255,255,0.92)',
-    borderRadius: 28,
-    padding: 14,
-    marginBottom: 16,
-    ...cardShadow,
-  },
-  avatar: {
-    width: 56,
-    height: 56,
-    borderRadius: 28,
-    backgroundColor: '#FFCB05',
-    alignItems: 'center',
-    justifyContent: 'center',
-    borderWidth: 3,
-    borderColor: '#fff',
-  },
-  avatarLetter: { fontSize: 22, fontWeight: '800', color: '#2C3E50' },
-  headerText: { flex: 1, marginLeft: 12 },
-  hello: { fontSize: 13, color: '#7A8A99', fontWeight: '600' },
-  username: { fontSize: 22, fontWeight: '800', color: '#1A2B3C', letterSpacing: -0.3 },
-  levelBadge: {
-    backgroundColor: '#EEF6FF',
-    borderRadius: 18,
-    paddingHorizontal: 12,
-    paddingVertical: 8,
-    alignItems: 'center',
-    minWidth: 64,
-  },
-  levelLabel: { fontSize: 9, fontWeight: '700', color: '#5B7CFF', letterSpacing: 0.8 },
-  levelValue: { fontSize: 20, fontWeight: '800', color: '#3D5AFE' },
-
+  scroll: { paddingHorizontal: 14, paddingTop: 6, paddingBottom: 32, gap: 14 },
+  scrollWide: { paddingHorizontal: 28 },
   card: {
-    width: '100%',
-    backgroundColor: 'rgba(255,255,255,0.95)',
-    borderRadius: 28,
-    padding: 20,
-    marginBottom: 14,
+    backgroundColor: THEME.card,
+    borderColor: THEME.cardBorder,
+    borderWidth: 1,
+    borderRadius: 20,
+    padding: 16,
+    gap: 12,
     ...cardShadow,
   },
-  cardHeader: {
-    flexDirection: 'row',
-    justifyContent: 'space-between',
-    alignItems: 'center',
-  },
-  cardEyebrow: {
-    fontSize: 11,
-    fontWeight: '700',
-    color: '#8AA0B4',
-    letterSpacing: 1.2,
-    marginBottom: 2,
-  },
-  cardTitle: { fontSize: 18, fontWeight: '800', color: '#1A2B3C' },
-  progressTrack: {
-    height: 10,
-    borderRadius: 8,
-    backgroundColor: '#E8EEF4',
-    marginTop: 14,
-    overflow: 'hidden',
-  },
-  progressFill: {
-    height: '100%',
-    borderRadius: 8,
-    backgroundColor: '#42A5F5',
-  },
-  progressHint: { marginTop: 8, fontSize: 13, color: '#6B7C8A' },
-  emptyText: { color: '#8AA0B4', marginTop: 12, fontSize: 14 },
-  helperText: { color: '#6B7C8A', fontSize: 12, marginBottom: 10, lineHeight: 18 },
-  managerWrap: { marginTop: 12 },
-
-  ghostBtn: {
-    backgroundColor: '#EEF6FF',
-    paddingHorizontal: 14,
-    paddingVertical: 8,
-    borderRadius: 999,
-  },
-  ghostBtnText: { color: '#3D5AFE', fontWeight: '700', fontSize: 13 },
-
-  teamGrid: {
+  header: {
+    alignSelf: 'center',
+    maxWidth: 1120,
+    width: '100%',
+    borderRadius: 22,
+    padding: 18,
     flexDirection: 'row',
     flexWrap: 'wrap',
-    marginTop: 8,
-  },
-  teamSlot: {
-    width: '33.33%',
     alignItems: 'center',
-    paddingVertical: 10,
+    justifyContent: 'space-between',
+    gap: 12,
+    overflow: 'hidden',
+    ...cardShadow,
   },
-  spriteRing: {
-    width: 72,
-    height: 72,
-    borderRadius: 36,
-    backgroundColor: '#F3F8FC',
+  brandGroup: { flexDirection: 'row', alignItems: 'center', flexShrink: 1, gap: 12 },
+  brandText: { flexShrink: 1, minWidth: 0, gap: 2 },
+  brandCaption: { color: 'rgba(255, 255, 255, 0.85)', fontSize: 14, fontWeight: '600' },
+  levelBadge: {
+    alignItems: 'center',
+    backgroundColor: 'rgba(0, 0, 0, 0.25)',
+    borderRadius: 16,
+    paddingHorizontal: 16,
+    paddingVertical: 8,
+  },
+  levelLabel: { color: 'rgba(255, 255, 255, 0.8)', fontSize: 11, fontWeight: '800', letterSpacing: 1.5 },
+  levelValue: { ...bold, fontSize: 26, fontWeight: '900' },
+  levelTotal: { fontSize: 14, color: 'rgba(255, 255, 255, 0.7)' },
+  progressBlock: { width: '100%', gap: 5 },
+  progressText: { color: 'rgba(255, 255, 255, 0.92)', fontSize: 12, fontWeight: '700' },
+  progressTrack: {
+    height: 8,
+    borderRadius: 999,
+    backgroundColor: 'rgba(0, 0, 0, 0.3)',
+    overflow: 'hidden',
+  },
+  progressFill: { height: '100%', borderRadius: 999, backgroundColor: THEME.yellow },
+  contentGrid: { alignSelf: 'center', maxWidth: 1120, width: '100%', gap: 14 },
+  contentGridWide: { flexDirection: 'row', alignItems: 'flex-start' },
+  column: { width: '100%', gap: 14 },
+  primaryColumnWide: { flex: 1.2, width: undefined },
+  secondaryColumnWide: { flex: 0.8, width: undefined },
+  zoneCard: {
+    borderRadius: 20,
+    overflow: 'hidden',
+    borderColor: THEME.cardBorder,
+    borderWidth: 1,
+  },
+  zoneContent: { padding: 16, paddingTop: 22, gap: 10 },
+  zoneChip: {
+    alignSelf: 'flex-start',
+    backgroundColor: 'rgba(10, 15, 28, 0.6)',
+    borderRadius: 999,
+    paddingHorizontal: 10,
+    paddingVertical: 4,
+  },
+  zoneChipText: { ...bold, fontSize: 11, letterSpacing: 1 },
+  zoneTitle: {
+    ...bold,
+    fontSize: 28,
+    fontWeight: '900',
+    textShadowColor: 'rgba(0, 0, 0, 0.45)',
+    textShadowOffset: { width: 0, height: 2 },
+    textShadowRadius: 6,
+  },
+  zoneFacts: { gap: 4 },
+  zoneFact: { color: THEME.text, fontSize: 14, fontWeight: '700' },
+  hintTextLight: { color: 'rgba(255, 255, 255, 0.7)', fontSize: 12, lineHeight: 17 },
+  cardHeader: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', gap: 8 },
+  cardTitle: { ...bold, fontSize: 19, flexShrink: 1 },
+  cardCount: { color: THEME.textMuted, fontSize: 15, fontWeight: '700' },
+  bodyText: { color: THEME.textSoft, fontSize: 14, lineHeight: 20 },
+  centerText: { textAlign: 'center' },
+  hintText: { color: THEME.textMuted, fontSize: 12, lineHeight: 17 },
+  routeWrap: { gap: 6 },
+  route: { flexDirection: 'row', gap: 5, marginVertical: 2 },
+  routeLegend: { flexDirection: 'row', flexWrap: 'wrap', justifyContent: 'space-between', columnGap: 10, rowGap: 2 },
+  routeLegendText: { color: 'rgba(255, 255, 255, 0.85)', fontSize: 11, fontWeight: '700' },
+  routeStep: {
+    flex: 1,
+    aspectRatio: 1,
+    maxWidth: 42,
     alignItems: 'center',
     justifyContent: 'center',
-    borderWidth: 2,
-    borderColor: '#E3EEF7',
+    borderRadius: 10,
+    backgroundColor: 'rgba(255, 255, 255, 0.14)',
   },
-  teamSprite: { width: 58, height: 58 },
-  teamName: { marginTop: 6, fontSize: 11, fontWeight: '800', color: '#1A2B3C', maxWidth: 90, textAlign: 'center' },
-  leaderDot: { fontSize: 10, fontWeight: '700', color: '#F5A623', marginTop: 2 },
-
+  routeStepDone: { backgroundColor: 'rgba(61, 220, 107, 0.55)' },
+  routeStepLeader: { borderColor: THEME.gold, borderWidth: 2 },
+  routeStepCurrent: { backgroundColor: THEME.yellow, transform: [{ scale: 1.12 }] },
+  routeStepText: { color: 'rgba(255, 255, 255, 0.75)', fontSize: 12, fontWeight: '800' },
+  routeStepTextOn: { color: '#14181F' },
+  managerWrap: { gap: 8 },
+  button: {
+    minHeight: 44,
+    justifyContent: 'center',
+    alignItems: 'center',
+    borderRadius: 14,
+    paddingHorizontal: 14,
+  },
+  buttonRaised: {
+    borderBottomWidth: 4,
+    borderBottomColor: 'rgba(0, 0, 0, 0.28)',
+  },
+  buttonHover: { opacity: 0.92, transform: [{ translateY: -1 }] },
+  buttonPressed: { transform: [{ translateY: 1 }], opacity: 0.85 },
+  buttonDisabled: { opacity: 0.35 },
+  buttonText: { ...bold, fontSize: 15 },
+  buttonWithHint: { alignItems: 'flex-start', paddingHorizontal: 16, paddingVertical: 8 },
+  buttonHint: { color: 'rgba(255, 255, 255, 0.92)', fontSize: 12, fontWeight: '700', marginTop: 2 },
+  focusRing: THEME.focusRing,
+  menuButton: { minHeight: 58, borderRadius: 16 },
+  menuButtonText: { fontSize: 17, fontWeight: '900' },
+  smallButton: { minHeight: 36, paddingHorizontal: 12, borderRadius: 999 },
+  smallButtonText: { fontSize: 13 },
+  iconButton: { minWidth: 44, paddingHorizontal: 8 },
+  pillButton: { minHeight: 38, paddingHorizontal: 12, borderRadius: 999 },
+  teamGrid: { flexDirection: 'row', flexWrap: 'wrap', gap: 10 },
+  teamSlot: {
+    width: '31%',
+    minWidth: 96,
+    alignItems: 'center',
+    backgroundColor: THEME.cardRaised,
+    borderRadius: 16,
+    paddingVertical: 10,
+    paddingHorizontal: 6,
+    gap: 6,
+    borderColor: 'transparent',
+    borderWidth: 2,
+  },
+  teamSlotLeader: { borderColor: THEME.yellow },
+  teamSlotEmpty: { backgroundColor: 'transparent', borderColor: 'rgba(255, 255, 255, 0.2)', borderStyle: 'dashed' },
+  emptySlotHint: { color: THEME.textMuted, fontSize: 10, fontWeight: '700', textAlign: 'center', paddingHorizontal: 6 },
+  emptySlotName: { color: THEME.textMuted, fontSize: 13, fontWeight: '800' },
+  teamSpriteWrap: {
+    width: 76,
+    height: 76,
+    borderRadius: 38,
+    backgroundColor: 'rgba(255, 255, 255, 0.06)',
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  teamSprite: { width: 68, height: 68 },
+  teamName: { ...bold, fontSize: 13, maxWidth: '100%' },
+  leadChip: { backgroundColor: THEME.yellow, borderRadius: 999, paddingHorizontal: 8, paddingVertical: 2 },
+  leadChipText: { color: '#2A2100', fontSize: 10, fontWeight: '900' },
   row: {
     flexDirection: 'row',
     alignItems: 'center',
-    backgroundColor: '#F4F8FB',
-    borderRadius: 18,
-    padding: 10,
-    marginBottom: 8,
+    backgroundColor: THEME.cardRaised,
+    borderRadius: 14,
+    padding: 8,
+    gap: 8,
   },
-  rowSprite: { width: 44, height: 44 },
-  rowInfo: { flex: 1, marginLeft: 8 },
-  rowName: { fontWeight: '800', color: '#1A2B3C', fontSize: 13 },
-  leaderTag: { color: '#F5A623', fontSize: 11, fontWeight: '700', marginTop: 2 },
+  rowCompact: { flexWrap: 'wrap' },
+  rowIndex: { ...bold, fontSize: 14, width: 18, textAlign: 'center', color: THEME.textMuted },
+  rowSprite: { width: 46, height: 46 },
+  rowInfo: { flex: 1, minWidth: 60, gap: 2 },
+  rowName: { ...bold, fontSize: 15 },
+  rowTag: { color: THEME.yellow, fontSize: 10, fontWeight: '900', letterSpacing: 0.5 },
   rowActions: { flexDirection: 'row', gap: 6 },
-  iconBtn: {
-    minWidth: 32,
-    height: 32,
-    paddingHorizontal: 8,
-    backgroundColor: '#5B7CFF',
-    borderRadius: 16,
-    alignItems: 'center',
-    justifyContent: 'center',
+  rowActionsCompact: { justifyContent: 'flex-end', width: '100%' },
+  logoutButton: { alignSelf: 'center', marginTop: 4, paddingHorizontal: 22, borderRadius: 999 },
+  logoutText: { color: THEME.textSoft, fontSize: 14, fontWeight: '700', textDecorationLine: 'underline' },
+  pcCard: {
+    backgroundColor: THEME.card,
+    borderColor: THEME.cardBorder,
+    borderWidth: 1,
+    borderRadius: 20,
+    overflow: 'hidden',
   },
-  iconBtnBox: { backgroundColor: '#F5A623' },
-  iconBtnDisabled: { backgroundColor: '#D5DEE6' },
-  iconBtnText: { color: '#fff', fontWeight: '800', fontSize: 11 },
-
-  pillBtn: {
-    borderRadius: 999,
-    paddingHorizontal: 12,
-    paddingVertical: 8,
-    marginLeft: 6,
-  },
-  pillGreen: { backgroundColor: '#2ECC71' },
-  pillRed: { backgroundColor: '#E74C3C' },
-  pillDisabled: { backgroundColor: '#D5DEE6' },
-  pillBtnText: { color: '#fff', fontWeight: '800', fontSize: 11 },
-
-  exploreBtn: {
-    width: '100%',
-    height: 58,
-    backgroundColor: '#2ECC71',
-    borderRadius: 999,
-    alignItems: 'center',
-    justifyContent: 'center',
-    marginTop: 8,
-    shadowColor: '#1B7A43',
-    shadowOffset: { width: 0, height: 6 },
-    shadowOpacity: 0.28,
-    shadowRadius: 10,
-    elevation: 5,
-  },
-  exploreBtnText: { color: '#fff', fontSize: 17, fontWeight: '800' },
-  gymBtn: {
-    width: '100%',
-    height: 58,
-    backgroundColor: '#5B7CFF',
-    borderRadius: 999,
-    alignItems: 'center',
-    justifyContent: 'center',
-    marginTop: 12,
-    shadowColor: '#3148B0',
-    shadowOffset: { width: 0, height: 6 },
-    shadowOpacity: 0.25,
-    shadowRadius: 10,
-    elevation: 5,
-  },
-  gymBtnText: { color: '#fff', fontSize: 17, fontWeight: '800' },
-  logoutBtn: { alignSelf: 'center', marginTop: 22, padding: 8 },
-  logoutText: { color: '#C0392B', fontWeight: '700', fontSize: 14 },
-
+  pcRow: { flexDirection: 'row', alignItems: 'center', gap: 12, minHeight: 64, paddingHorizontal: 16 },
+  pcRowHover: { backgroundColor: THEME.cardRaised },
+  pcIcon: { fontSize: 22 },
+  pcCount: { color: THEME.textSoft, fontSize: 12 },
+  pcChevron: { color: THEME.text, fontSize: 18, fontWeight: '900' },
+  pcList: { paddingHorizontal: 16, paddingBottom: 16 },
   modalBackdrop: {
     flex: 1,
-    backgroundColor: 'rgba(20, 32, 46, 0.45)',
+    backgroundColor: 'rgba(5, 8, 16, 0.72)',
     alignItems: 'center',
     justifyContent: 'center',
     padding: 24,
   },
-  modalCard: {
-    backgroundColor: '#fff',
-    borderRadius: 28,
-    padding: 24,
-    width: '100%',
-    maxWidth: 360,
-    alignItems: 'center',
-    ...cardShadow,
-  },
-  modalTitle: { fontSize: 20, fontWeight: '800', color: '#1A2B3C', marginBottom: 8 },
-  modalSprite: { width: 88, height: 88, marginBottom: 8 },
-  modalBody: { textAlign: 'center', color: '#5C6B78', marginBottom: 20, lineHeight: 20 },
-  modalName: { fontWeight: '800', color: '#1A2B3C' },
+  modalCard: { width: '100%', maxWidth: 360, alignItems: 'center' },
+  modalSprite: { width: 100, height: 100 },
   modalActions: { flexDirection: 'row', gap: 10, width: '100%' },
-  modalBtn: {
-    flex: 1,
-    borderRadius: 999,
-    paddingVertical: 14,
-    alignItems: 'center',
-  },
-  modalBtnGhost: { backgroundColor: '#EEF2F6' },
-  modalBtnGhostText: { color: '#5C6B78', fontWeight: '800' },
-  modalBtnDanger: { backgroundColor: '#E74C3C' },
-  modalBtnDangerText: { color: '#fff', fontWeight: '800' },
+  modalButton: { flex: 1 },
 });

@@ -28,6 +28,11 @@ const UserSchema = new mongoose.Schema({
         type: Array,
         default: []
     },
+    // Movimientos con los que se capturó cada especie: { [nombre]: { moves: [slug], level } }.
+    pokemonMovesets: {
+        type: mongoose.Schema.Types.Mixed,
+        default: {}
+    },
     levelProgress: {
         type: Number,
         default: 1

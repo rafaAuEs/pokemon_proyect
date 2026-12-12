@@ -1,12 +1,16 @@
 import React from 'react';
 import {
+  Pressable,
   SafeAreaView,
   ScrollView,
   StyleSheet,
   Text,
-  TouchableOpacity,
   View,
 } from 'react-native';
+import { LinearGradient } from 'expo-linear-gradient';
+import Pokeball from '../components/Pokeball';
+import { THEME, cardShadow } from '../theme/modern';
+import { LEVELS_PER_ZONE, getLevelInfo } from '../utils/levelProgress';
 
 export default function VictoryScreen({
   username,
@@ -14,51 +18,68 @@ export default function VictoryScreen({
   gameCompleted,
   onContinue,
 }) {
+  const beatenInfo = gameCompleted ? null : getLevelInfo(beatenLevel);
+  const reachedCheckpoint = !gameCompleted && beatenLevel % LEVELS_PER_ZONE === 0;
   const rewards = gameCompleted
     ? [
-        { icon: '🏅', title: 'Aventura completada', detail: 'Todos los gimnasios superados' },
-        { icon: '⭐', title: 'Progreso de nivel', detail: 'Puedes comenzar una nueva aventura' },
+        '¡Has vencido a los 10 líderes!',
+        'Puedes empezar una nueva aventura.',
       ]
     : [
-        { icon: '🏅', title: 'Insignia de gimnasio', detail: `Líder del nivel ${beatenLevel} derrotado` },
-        { icon: '🔓', title: 'Nuevo nivel desbloqueado', detail: `Nivel ${beatenLevel + 1}` },
-      ];
+        reachedCheckpoint
+          ? `Medalla de ${beatenInfo.zoneName}.`
+          : `Jefe del nivel ${beatenLevel} derrotado.`,
+        `Nivel ${beatenLevel + 1} desbloqueado.`,
+        reachedCheckpoint
+          ? `¡Punto de control! Si pierdes, volverás al nivel ${beatenLevel + 1}.`
+          : null,
+      ].filter(Boolean);
+  const highlight = gameCompleted || reachedCheckpoint;
 
   return (
     <SafeAreaView style={styles.safeArea}>
       <ScrollView contentContainerStyle={styles.screen} showsVerticalScrollIndicator={false}>
-        <View style={styles.card}>
-          <View style={[styles.iconCircle, gameCompleted && styles.completeIconCircle]}>
-            <Text style={styles.trophy}>{gameCompleted ? '🏆' : '🏅'}</Text>
-          </View>
-          <Text style={styles.eyebrow}>{gameCompleted ? '¡AVENTURA COMPLETADA!' : '¡GRAN VICTORIA!'}</Text>
-          <Text style={styles.title}>
-            {gameCompleted ? `¡Enhorabuena${username ? `, ${username}` : ''}!` : `¡Nivel ${beatenLevel} superado!`}
-          </Text>
-          <Text style={styles.description}>
-            {gameCompleted
-              ? 'Has derrotado a todos los líderes de gimnasio y completado el juego.'
-              : `Has vencido al líder del gimnasio y desbloqueado el nivel ${beatenLevel + 1}.`}
-          </Text>
-
-          <View style={styles.divider} />
-          <Text style={styles.rewardsHeading}>RECOMPENSAS</Text>
-          {rewards.map((reward) => (
-            <View key={reward.title} style={styles.rewardRow}>
-              <View style={styles.rewardIcon}>
-                <Text style={styles.rewardEmoji}>{reward.icon}</Text>
-              </View>
-              <View style={styles.rewardCopy}>
-                <Text style={styles.rewardTitle}>{reward.title}</Text>
-                <Text style={styles.rewardDetail}>{reward.detail}</Text>
-              </View>
-              <Text style={styles.rewardCheck}>✓</Text>
+        <View style={[styles.card, cardShadow]}>
+          <LinearGradient
+            colors={highlight ? ['#F5C542', '#C9841A'] : [THEME.blue, '#1F3F8F']}
+            start={{ x: 0, y: 0 }}
+            end={{ x: 1, y: 1 }}
+            style={styles.banner}
+          >
+            <View style={styles.bannerDecor}>
+              <Pokeball size={140} />
             </View>
-          ))}
+            <Text style={styles.medal}>{highlight ? '🏅' : '✨'}</Text>
+            <Text style={[styles.eyebrow, highlight && styles.eyebrowDark]}>
+              {gameCompleted ? '¡AVENTURA COMPLETADA!' : reachedCheckpoint ? '¡MEDALLA CONSEGUIDA!' : '¡VICTORIA!'}
+            </Text>
+            <Text style={[styles.title, highlight && styles.titleDark]}>
+              {gameCompleted
+                ? `¡Enhorabuena${username ? `, ${username}` : ''}!`
+                : `¡Nivel ${beatenLevel} superado!`}
+            </Text>
+          </LinearGradient>
 
-          <TouchableOpacity style={styles.continueButton} onPress={onContinue} activeOpacity={0.85}>
-            <Text style={styles.continueText}>Continuar</Text>
-          </TouchableOpacity>
+          <View style={styles.body}>
+            {rewards.map((reward) => (
+              <View key={reward} style={styles.rewardRow}>
+                <Pokeball size={18} />
+                <Text style={styles.reward}>{reward}</Text>
+              </View>
+            ))}
+
+            <Pressable
+              accessibilityRole="button"
+              onPress={onContinue}
+              style={({ hovered, pressed, focused }) => [
+                styles.continueButton,
+                (hovered || focused) && styles.continueButtonActive,
+                pressed && styles.continueButtonPressed,
+              ]}
+            >
+              <Text style={styles.continueText}>Continuar</Text>
+            </Pressable>
+          </View>
         </View>
       </ScrollView>
     </SafeAreaView>
@@ -68,141 +89,98 @@ export default function VictoryScreen({
 const styles = StyleSheet.create({
   safeArea: {
     flex: 1,
-    backgroundColor: '#F2F7F2',
+    backgroundColor: THEME.appBg,
   },
   screen: {
     flexGrow: 1,
+    alignItems: 'center',
     justifyContent: 'center',
-    paddingHorizontal: 22,
-    paddingVertical: 28,
+    padding: 20,
   },
   card: {
     width: '100%',
-    maxWidth: 480,
-    alignSelf: 'center',
-    backgroundColor: '#FFFFFF',
-    borderRadius: 25,
-    paddingHorizontal: 24,
-    paddingTop: 30,
-    paddingBottom: 24,
+    maxWidth: 520,
+    backgroundColor: THEME.card,
+    borderColor: THEME.cardBorder,
+    borderWidth: 1,
+    borderRadius: 24,
+    overflow: 'hidden',
+  },
+  banner: {
     alignItems: 'center',
-    shadowColor: '#365644',
-    shadowOffset: { width: 0, height: 8 },
-    shadowOpacity: 0.12,
-    shadowRadius: 20,
-    elevation: 5,
+    paddingVertical: 28,
+    paddingHorizontal: 20,
+    gap: 6,
+    overflow: 'hidden',
   },
-  iconCircle: {
-    width: 82,
-    height: 82,
-    borderRadius: 41,
-    backgroundColor: '#FFF3D6',
-    alignItems: 'center',
-    justifyContent: 'center',
-    marginBottom: 18,
+  bannerDecor: {
+    position: 'absolute',
+    right: -30,
+    bottom: -40,
+    opacity: 0.15,
   },
-  completeIconCircle: {
-    backgroundColor: '#E8F2FF',
-  },
-  trophy: {
-    fontSize: 42,
+  medal: {
+    fontSize: 46,
   },
   eyebrow: {
-    color: '#7FA889',
-    fontSize: 11,
+    color: 'rgba(255, 255, 255, 0.85)',
+    fontSize: 13,
     fontWeight: '900',
-    letterSpacing: 1.4,
+    letterSpacing: 2,
     textAlign: 'center',
+  },
+  eyebrowDark: {
+    color: 'rgba(42, 33, 0, 0.8)',
   },
   title: {
-    color: '#2D4036',
-    fontSize: 25,
-    lineHeight: 32,
+    color: THEME.text,
+    fontSize: 28,
     fontWeight: '900',
     textAlign: 'center',
-    marginTop: 8,
   },
-  description: {
-    color: '#738278',
-    fontSize: 14,
-    lineHeight: 21,
-    textAlign: 'center',
-    marginTop: 10,
+  titleDark: {
+    color: '#2A2100',
   },
-  divider: {
-    alignSelf: 'stretch',
-    height: 1,
-    backgroundColor: '#EDF1ED',
-    marginTop: 24,
-    marginBottom: 20,
-  },
-  rewardsHeading: {
-    alignSelf: 'flex-start',
-    color: '#91A097',
-    fontSize: 10,
-    fontWeight: '900',
-    letterSpacing: 1.2,
-    marginBottom: 8,
+  body: {
+    padding: 20,
+    gap: 12,
   },
   rewardRow: {
-    width: '100%',
-    minHeight: 66,
     flexDirection: 'row',
     alignItems: 'center',
-    borderRadius: 17,
-    backgroundColor: '#F7F9F7',
-    paddingHorizontal: 12,
-    marginTop: 8,
-  },
-  rewardIcon: {
-    width: 40,
-    height: 40,
+    gap: 10,
+    backgroundColor: THEME.cardRaised,
     borderRadius: 14,
-    backgroundColor: '#EAF3EC',
-    alignItems: 'center',
-    justifyContent: 'center',
-    marginRight: 11,
+    paddingHorizontal: 12,
+    paddingVertical: 10,
   },
-  rewardEmoji: {
-    fontSize: 19,
-  },
-  rewardCopy: {
+  reward: {
     flex: 1,
-  },
-  rewardTitle: {
-    color: '#3C5144',
-    fontSize: 13,
-    fontWeight: '800',
-  },
-  rewardDetail: {
-    color: '#86938B',
-    fontSize: 11,
-    marginTop: 3,
-  },
-  rewardCheck: {
-    color: '#69B27C',
-    fontSize: 18,
-    fontWeight: '900',
-    marginLeft: 8,
+    color: THEME.text,
+    fontSize: 15,
+    fontWeight: '600',
+    lineHeight: 21,
   },
   continueButton: {
-    width: '100%',
-    minHeight: 52,
-    borderRadius: 28,
-    backgroundColor: '#70B980',
+    minHeight: 56,
     alignItems: 'center',
     justifyContent: 'center',
-    marginTop: 24,
-    shadowColor: '#4A9E61',
-    shadowOffset: { width: 0, height: 4 },
-    shadowOpacity: 0.2,
-    shadowRadius: 8,
-    elevation: 3,
+    backgroundColor: THEME.red,
+    borderRadius: 16,
+    borderBottomWidth: 4,
+    borderBottomColor: 'rgba(0, 0, 0, 0.28)',
+    marginTop: 6,
+  },
+  continueButtonActive: {
+    opacity: 0.92,
+  },
+  continueButtonPressed: {
+    transform: [{ translateY: 2 }],
   },
   continueText: {
-    color: '#FFFFFF',
-    fontSize: 15,
+    color: THEME.text,
+    fontSize: 18,
     fontWeight: '900',
-    letterSpacing: 0.4,
+    letterSpacing: 1,
   },
 });

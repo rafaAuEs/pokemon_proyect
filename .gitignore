@@ -1,4 +1,8 @@
 documentacion/
+CLAUDE.md
+.claude/
+skills-lock.json
+memoria-tfg/node_modules/
 pokebattle-backend/node_modules/
 pokebattle-backend/.env
 notas.md

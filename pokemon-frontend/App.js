@@ -1,27 +1,89 @@
-import React, { useState, useEffect } from 'react';
-import { StyleSheet, Text, View, TextInput, TouchableOpacity, Alert, ActivityIndicator } from 'react-native';
+import React, { useState, useEffect, useRef } from 'react';
+import { StyleSheet, Text, View, Alert, ActivityIndicator } from 'react-native';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { API_URL } from './apiConfig';
 import HomeScreen from './screens/HomeScreen';
 import BattleScreen from './screens/BattleScreen';
 import VictoryScreen from './screens/VictoryScreen';
+import LoginScreen from './screens/LoginScreen';
+import AudioControls from './components/AudioControls';
+import { MusicProvider, useMusic } from './audio/MusicProvider';
+import {
+  beginBattleAction,
+  createBattleMessages,
+  getVictoryOutcome,
+  markTerminalBattleHandled,
+  scheduleVictoryTransition,
+} from './utils/battleTurnPresentation';
+import { createDisplayFromBattle } from './utils/battleEventPlayer';
+import useBattlePlayback from './hooks/useBattlePlayback';
+import { getDefeatMessage } from './utils/levelProgress';
+import { THEME } from './theme/modern';
 
-export default function App() {
+function AppContent() {
+  const { setScene } = useMusic();
   // Todos los hooks al inicio, sin condiciones intermedias
-  const [loading, setLoading] = useState(false);
   const [restoringSession, setRestoringSession] = useState(true);
   const [user, setUser] = useState(null);
-  const [email, setEmail] = useState('');
-  const [password, setPassword] = useState('');
-  const [showRegister, setShowRegister] = useState(false);
-  const [regUsername, setRegUsername] = useState('');
-  const [regEmail, setRegEmail] = useState('');
-  const [regPassword, setRegPassword] = useState('');
-  const [regConfirmPassword, setRegConfirmPassword] = useState('');
   const [currentBattle, setCurrentBattle] = useState(null);
   const [showSwitchPanel, setShowSwitchPanel] = useState(false);
   const [gameCompleted, setGameCompleted] = useState(false);
   const [levelWon, setLevelWon] = useState(false);
+  const [pendingVictory, setPendingVictory] = useState(null);
+  const isMountedRef = useRef(false);
+  const isBattleEndingRef = useRef(false);
+  const battleActionInFlightRef = useRef(false);
+  const handledTerminalBattleIdRef = useRef(null);
+  const { playback, playEvents, stopPlayback } = useBattlePlayback();
+  const activeBattleId = currentBattle?.battleId;
+
+  useEffect(() => {
+    isMountedRef.current = true;
+    return () => {
+      isMountedRef.current = false;
+    };
+  }, []);
+
+  useEffect(() => {
+    if (
+      !pendingVictory
+      || activeBattleId !== pendingVictory.battleId
+    ) {
+      return undefined;
+    }
+
+    return scheduleVictoryTransition({
+      battleId: pendingVictory.battleId,
+      getCurrentBattleId: () => activeBattleId,
+      isMounted: () => isMountedRef.current,
+      onTransition: () => {
+        isBattleEndingRef.current = false;
+        setPendingVictory(null);
+        setCurrentBattle(null);
+
+        if (pendingVictory.outcome === 'gameCompleted') {
+          setGameCompleted(true);
+        } else if (pendingVictory.outcome === 'levelWon') {
+          setUser(prev => ({ ...prev, levelProgress: (prev.levelProgress || 1) + 1 }));
+          setLevelWon(true);
+        }
+      },
+    });
+  }, [pendingVictory, activeBattleId]);
+
+  const musicScene = restoringSession
+    ? 'loading'
+    : levelWon || gameCompleted
+      ? 'victory'
+      : currentBattle
+        ? 'battle'
+        : user
+          ? 'menu'
+          : 'login';
+
+  useEffect(() => {
+    setScene(musicScene);
+  }, [musicScene, setScene]);
 
   // Al arrancar la app, intentamos restaurar la sesión con el token guardado
   useEffect(() => {
@@ -52,15 +114,14 @@ export default function App() {
   if (restoringSession) {
     return (
       <View style={{ flex: 1, justifyContent: 'center', alignItems: 'center' }}>
-        <ActivityIndicator size="large" color="#ff5a5f" />
+        <ActivityIndicator size="large" color={THEME.yellow} />
         <Text style={{ marginTop: 12, color: '#555' }}>Cargando sesión...</Text>
       </View>
     );
   }
 
-  const handleLogin = async () => {
-    if (!email || !password) return Alert.alert("Error", "Rellena los campos");
-    setLoading(true);
+  // Login y registro devuelven { error } para que LoginScreen lo muestre junto al formulario.
+  const handleLogin = async ({ email, password }) => {
     try {
       const response = await fetch(`${API_URL}/users/login`, {
         method: 'POST',
@@ -68,46 +129,37 @@ export default function App() {
         body: JSON.stringify({ email, password }),
       });
       const data = await response.json();
-      if (response.ok) {
-        await AsyncStorage.setItem('userToken', data.token);
-        await AsyncStorage.setItem('userId', data.user.id);
-        setUser(data.user);
-      } else {
-        Alert.alert("Error", data.message);
-      }
+      if (!response.ok) return { error: data.message || 'Email o contraseña incorrectos.' };
+      await AsyncStorage.setItem('userToken', data.token);
+      await AsyncStorage.setItem('userId', data.user.id);
+      setUser(data.user);
+      return {};
     } catch (error) {
-      Alert.alert("Error", "No se pudo conectar");
-    } finally {
-      setLoading(false);
+      return { error: 'No se pudo conectar con el servidor.' };
     }
   };
 
-  const handleRegister = async () => {
-    if (!regUsername || !regEmail || !regPassword || !regConfirmPassword) return Alert.alert("Error", "Rellena todos los campos");
-    if (regPassword !== regConfirmPassword) return Alert.alert("Error", "Las contraseñas no coinciden");
-    setLoading(true);
+  const handleRegister = async ({ username, email, password }) => {
     try {
       const response = await fetch(`${API_URL}/users/register`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ username: regUsername, email: regEmail, password: regPassword }),
+        body: JSON.stringify({ username, email, password }),
       });
       const data = await response.json();
-      if (response.ok) {
-        Alert.alert("¡Registro exitoso!", "Ya puedes iniciar sesión con tu nueva cuenta.");
-        setRegUsername('');
-        setRegEmail('');
-        setRegPassword('');
-        setRegConfirmPassword('');
-        setShowRegister(false);
-      } else {
-        Alert.alert("Error al registrarse", data.message || "Inténtalo de nuevo");
-      }
+      if (!response.ok) return { error: data.message || 'No se pudo crear la cuenta. Inténtalo de nuevo.' };
+      return {};
     } catch (error) {
-      Alert.alert("Error", "No se pudo conectar con el servidor");
-    } finally {
-      setLoading(false);
+      return { error: 'No se pudo conectar con el servidor.' };
     }
+  };
+
+  // Derrota: el backend ya ha devuelto el progreso al punto de control de la zona.
+  const applyDefeat = (checkpoint) => {
+    if (checkpoint && Number.isFinite(checkpoint.to)) {
+      setUser(prev => (prev ? { ...prev, levelProgress: checkpoint.to } : prev));
+    }
+    return getDefeatMessage(checkpoint);
   };
 
   const handleEncounter = async (wantBoss = false) => {
@@ -133,7 +185,7 @@ export default function App() {
           headers: { 'Content-Type': 'application/json', 'Authorization': `Bearer ${token}` },
           body: JSON.stringify({
             userId,
-            playerName: user.pokemonTeam?.[0] || 'pikachu',
+            playerName: user.pokemonTeam?.[0] || 'bulbasaur',
             enemyName: data.enemyName,
             isBossBattle: data.isBossBattle
           }),
@@ -143,21 +195,36 @@ export default function App() {
           Alert.alert("Error", startData.message || "No se pudo iniciar el combate");
           return;
         }
+        isBattleEndingRef.current = false;
+        battleActionInFlightRef.current = false;
+        handledTerminalBattleIdRef.current = null;
+        setPendingVictory(null);
         setCurrentBattle({
           battleId: startData.battleId,
           enemyName: data.enemyName.toUpperCase(),
           enemyPokemonName: data.enemyName.toLowerCase(),
           bossName: data.bossName || data.enemyName.toUpperCase(),
-          message: data.message,
+          level: data.level,
+          levelName: data.levelName,
+          isLeader: data.isLeader === true,
+          wildRarity: data.wildRarity || null,
+          enemyTypes: startData.estado.enemyPokemon.types || [],
+          battleMessages: data.message ? [{ text: data.message }] : [],
           isBoss: data.isBossBattle,
           enemyHp: startData.estado.enemyPokemon.currentHp,
           enemyMaxHp: startData.estado.enemyPokemon.maxHp,
+          enemyLevel: startData.estado.enemyPokemon.level,
           playerHp: startData.estado.playerPokemon.currentHp,
           playerMaxHp: startData.estado.playerPokemon.maxHp,
+          playerLevel: startData.estado.playerPokemon.level,
           currentPokemonName: startData.estado.playerPokemon.name,
+          moves: startData.estado.playerPokemon.moves,
+          moveDetails: startData.moveDetails,
           teamState: startData.estado.teamState,
+          enemyTeamState: startData.estado.enemyTeamState || [],
         });
-        // Si el backend añadió pikachu como inicial (equipo vacío), actualizamos el estado local
+        playEvents(startData.events, { player: null, enemy: null });
+        // Si el backend dio el equipo base (equipo vacío), actualizamos el estado local
         if (!user.pokemonTeam || user.pokemonTeam.length === 0) {
           setUser(prev => ({
             ...prev,
@@ -171,10 +238,17 @@ export default function App() {
   };
 
   // --- LÓGICA DE TURNO DE ATAQUE ---
-  const handleAttack = async () => {
+  const handleAttack = async (moveName) => {
+    if (!beginBattleAction({
+      pendingVictory,
+      isBattleEndingRef,
+      battleActionInFlightRef,
+    })) return;
+
     try {
       const token = await AsyncStorage.getItem('userToken');
       const userId = await AsyncStorage.getItem('userId');
+      if (isBattleEndingRef.current) return;
 
       const response = await fetch(`${API_URL}/battle/attack`, {
         method: 'POST',
@@ -184,7 +258,7 @@ export default function App() {
         },
         body: JSON.stringify({
           battleId: currentBattle.battleId,
-          moveName: 'tackle'
+          moveName
         }),
       });
 
@@ -193,45 +267,62 @@ export default function App() {
       if (response.ok) {
         const [enemyHp, enemyMaxHp] = data.estadoCombate.vidaEnemigo.split(' / ').map(Number);
         const [playerHp] = data.estadoCombate.vidaJugador.split(' / ').map(Number);
+        const activePlayerName = data.estadoCombate.pokemonActual;
+        const activeEnemyName = data.estadoCombate.enemyPokemonActual || currentBattle.enemyPokemonName;
+        const isTerminal = data.estadoCombate.gameCompleted
+          || data.estadoCombate.estado === 'won'
+          || data.estadoCombate.estado === 'lost';
+        const victoryOutcome = getVictoryOutcome(data.estadoCombate, currentBattle?.isBoss);
+        const battleId = currentBattle?.battleId;
+        if (isTerminal && battleId != null) {
+          if (!markTerminalBattleHandled(handledTerminalBattleIdRef, battleId)) return;
+        }
+        const battleMessages = createBattleMessages(data.log, data.damageResults);
+        const displayBeforeTurn = createDisplayFromBattle(currentBattle);
 
         setCurrentBattle(prev => ({
           ...prev,
           enemyHp,
           enemyMaxHp,
           playerHp,
-          currentPokemonName: data.estadoCombate.pokemonActual,
-          enemyPokemonName: data.estadoCombate.enemyPokemonActual || prev.enemyPokemonName,
+          currentPokemonName: activePlayerName,
+          playerLevel: data.estadoCombate.teamState?.find(pokemon => pokemon.name === activePlayerName)?.level
+            ?? (activePlayerName === prev.currentPokemonName ? prev.playerLevel : undefined),
+          moves: data.estadoCombate.moves,
+          moveDetails: data.estadoCombate.moveDetails,
+          enemyPokemonName: activeEnemyName,
+          enemyLevel: data.estadoCombate.enemyTeamState?.find(pokemon => pokemon.name === activeEnemyName)?.level
+            ?? prev.enemyTeamState?.find(pokemon => pokemon.name === activeEnemyName)?.level
+            ?? (activeEnemyName === prev.enemyPokemonName ? prev.enemyLevel : undefined),
           teamState: data.estadoCombate.teamState,
+          enemyTeamState: data.estadoCombate.enemyTeamState || prev.enemyTeamState,
+          battleMessages,
           needsSwitch: data.estadoCombate.needsSwitch || false,
         }));
 
+        // Las alertas, el panel de cambio y la victoria esperan a que termine la animación.
+        await playEvents(data.events, displayBeforeTurn);
+        if (!isMountedRef.current) return;
+
         if (data.estadoCombate.needsSwitch) {
           setShowSwitchPanel(true);
-          Alert.alert('¡Tu Pokémon se ha debilitado!', data.log.join('\n') + '\n\nElige un Pokémon para continuar.');
+          Alert.alert('¡Tu Pokémon se ha debilitado!', 'Elige un Pokémon para continuar.');
           return;
         }
 
-        Alert.alert('Resultado del turno', data.log.join('\n'));
+        if (isTerminal && !victoryOutcome) {
+          Alert.alert('Resultado del turno', data.log.join('\n'));
+        }
 
-        if (data.estadoCombate.gameCompleted) {
-          setCurrentBattle(null);
-          setGameCompleted(true);
+        if (victoryOutcome) {
+          isBattleEndingRef.current = true;
+          setPendingVictory({ battleId, outcome: victoryOutcome });
           return;
         }
 
-        if (data.estadoCombate.estado === 'won') {
-          if (currentBattle?.isBoss) {
-            // Victoria contra jefe de nivel intermedio
-            setCurrentBattle(null);
-            setUser(prev => ({ ...prev, levelProgress: (prev.levelProgress || 1) + 1 }));
-            setLevelWon(true);
-          } else {
-            // Victoria contra Pokémon salvaje → volver al menú automáticamente
-            setCurrentBattle(null);
-          }
-        } else if (data.estadoCombate.estado === 'lost') {
+        if (data.estadoCombate.estado === 'lost') {
           // Derrota → volver al menú automáticamente
-          Alert.alert('💀 ¡DERROTA!', 'Todos tus Pokémon se han debilitado.');
+          Alert.alert('¡DERROTA!', applyDefeat(data.estadoCombate.checkpoint));
           setCurrentBattle(null);
         }
 
@@ -240,14 +331,23 @@ export default function App() {
       }
     } catch (error) {
       Alert.alert("Error de conexión", "Hubo un problema al procesar el ataque");
+    } finally {
+      battleActionInFlightRef.current = false;
     }
   };
 
   // --- LÓGICA DE CAMBIO DE POKÉMON ---
   const handleSwitch = async (newPokemonName) => {
+    if (!beginBattleAction({
+      pendingVictory,
+      isBattleEndingRef,
+      battleActionInFlightRef,
+    })) return;
+
     try {
       const token = await AsyncStorage.getItem('userToken');
-      const forced = currentBattle.needsSwitch || false;
+      if (isBattleEndingRef.current) return;
+      const forced = currentBattle.needsSwitch === true;
       const response = await fetch(`${API_URL}/battle/switch`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json', 'Authorization': `Bearer ${token}` },
@@ -257,28 +357,49 @@ export default function App() {
       if (response.ok) {
         const [playerHp, playerMaxHp] = data.estadoCombate.vidaJugador.split(' / ').map(Number);
         const [enemyHp, enemyMaxHp] = data.estadoCombate.vidaEnemigo.split(' / ').map(Number);
+        const activePlayerName = data.estadoCombate.pokemonActual;
+        const activeEnemyName = data.estadoCombate.enemyPokemonActual || currentBattle.enemyPokemonName;
+        const isTerminal = data.estadoCombate.estado === 'won'
+          || data.estadoCombate.estado === 'lost';
+        const battleMessages = createBattleMessages(data.log, data.damageResults);
+        const displayBeforeSwitch = createDisplayFromBattle(currentBattle);
         setCurrentBattle(prev => ({
           ...prev,
           playerHp,
           playerMaxHp,
           enemyHp,
           enemyMaxHp,
-          currentPokemonName: data.estadoCombate.pokemonActual,
-          enemyPokemonName: data.estadoCombate.enemyPokemonActual || prev.enemyPokemonName,
+          currentPokemonName: activePlayerName,
+          playerLevel: data.estadoCombate.teamState?.find(pokemon => pokemon.name === activePlayerName)?.level
+            ?? (activePlayerName === prev.currentPokemonName ? prev.playerLevel : undefined),
+          moves: data.estadoCombate.moves,
+          moveDetails: data.estadoCombate.moveDetails,
+          enemyPokemonName: activeEnemyName,
+          enemyLevel: data.estadoCombate.enemyTeamState?.find(pokemon => pokemon.name === activeEnemyName)?.level
+            ?? prev.enemyTeamState?.find(pokemon => pokemon.name === activeEnemyName)?.level
+            ?? (activeEnemyName === prev.enemyPokemonName ? prev.enemyLevel : undefined),
           teamState: data.estadoCombate.teamState,
+          enemyTeamState: data.estadoCombate.enemyTeamState || prev.enemyTeamState,
+          battleMessages: isTerminal ? prev.battleMessages : battleMessages,
           needsSwitch: data.estadoCombate.needsSwitch || false,
         }));
 
-        if (!data.estadoCombate.needsSwitch) setShowSwitchPanel(false);
+        // Se cierra el panel para ver la animación del cambio en la arena.
+        setShowSwitchPanel(false);
+        await playEvents(data.events, displayBeforeSwitch);
+        if (!isMountedRef.current) return;
+        if (data.estadoCombate.needsSwitch) setShowSwitchPanel(true);
 
-        Alert.alert('Cambio de Pokémon', data.log.join('\n'));
+        if (isTerminal) {
+          Alert.alert('Cambio de Pokémon', data.log.join('\n'));
+        }
 
         if (data.estadoCombate.estado === 'won') {
           Alert.alert('🏆 ¡VICTORIA!', '¡Has derrotado al oponente!', [
             { text: 'Recoger recompensa', onPress: () => setCurrentBattle(null) }
           ]);
         } else if (data.estadoCombate.estado === 'lost') {
-          Alert.alert('💀 ¡DERROTA!', 'Todos tus Pokémon se han debilitado.', [
+          Alert.alert('¡DERROTA!', applyDefeat(data.estadoCombate.checkpoint), [
             { text: 'Volver al menú', onPress: () => setCurrentBattle(null) }
           ]);
         }
@@ -287,6 +408,8 @@ export default function App() {
       }
     } catch (error) {
       Alert.alert('Error de conexión', 'No se pudo cambiar de Pokémon');
+    } finally {
+      battleActionInFlightRef.current = false;
     }
   };
 
@@ -385,16 +508,26 @@ export default function App() {
 
   // --- LÓGICA DE CAPTURA ---
   const handleCatch = async () => {
+    if (!beginBattleAction({
+      pendingVictory,
+      isBattleEndingRef,
+      battleActionInFlightRef,
+    })) return;
+
     try {
       const token = await AsyncStorage.getItem('userToken');
+      if (isBattleEndingRef.current) return;
       const response = await fetch(`${API_URL}/battle/catch`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json', 'Authorization': `Bearer ${token}` },
         body: JSON.stringify({ battleId: currentBattle.battleId }),
       });
       const data = await response.json();
+      const displayBeforeCatch = createDisplayFromBattle(currentBattle);
 
       if (data.caught) {
+        await playEvents(data.events, displayBeforeCatch);
+        if (!isMountedRef.current) return;
         // Re-fetch del usuario para garantizar que el menú refleja el estado real de la BD
         try {
           const meRes = await fetch(`${API_URL}/users/me`, {
@@ -424,38 +557,67 @@ export default function App() {
         // Fallo: actualizar HP tras contraataque del enemigo
         if (data.estadoCombate) {
           const [playerHp] = data.estadoCombate.vidaJugador.split(' / ').map(Number);
+          const battleMessages = createBattleMessages([data.message], data.damageResults);
           setCurrentBattle(prev => ({
             ...prev,
             playerHp,
+            battleMessages,
             teamState: data.estadoCombate.teamState,
             needsSwitch: data.estadoCombate.needsSwitch || false,
           }));
+          await playEvents(data.events, displayBeforeCatch);
+          if (!isMountedRef.current) return;
           if (data.estadoCombate.needsSwitch) {
             setShowSwitchPanel(true);
           }
           if (data.estadoCombate.estado === 'lost') {
-            Alert.alert('💀 ¡DERROTA!', 'Todos tus Pokémon se han debilitado.');
+            Alert.alert('¡DERROTA!', applyDefeat(data.estadoCombate.checkpoint));
             setCurrentBattle(null);
             return;
           }
+        } else {
+          Alert.alert('¡Escapó! 💨', data.message);
         }
-        Alert.alert('¡Escapó! 💨', data.message);
       }
     } catch (error) {
       Alert.alert('Error de conexión', 'No se pudo lanzar la Pokéball');
+    } finally {
+      battleActionInFlightRef.current = false;
     }
   };
 
   const handleFlee = async () => {
+    if (!beginBattleAction({
+      pendingVictory,
+      isBattleEndingRef,
+      battleActionInFlightRef,
+    })) return;
+
+    let canFinishFlee = false;
     try {
       const token = await AsyncStorage.getItem('userToken');
-      await fetch(`${API_URL}/battle/flee`, {
+      if (isBattleEndingRef.current) {
+        return;
+      }
+      const response = await fetch(`${API_URL}/battle/flee`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json', 'Authorization': `Bearer ${token}` },
         body: JSON.stringify({ battleId: currentBattle.battleId }),
       });
+      const data = await response.json();
+      if (!response.ok) {
+        Alert.alert('No se pudo huir', data.message || 'No se pudo abandonar el combate.');
+        return;
+      }
+      canFinishFlee = true;
+    } catch (error) {
+      Alert.alert('Error de conexión', 'No se pudo abandonar el combate.');
     } finally {
-      setCurrentBattle(null);
+      if (canFinishFlee) {
+        stopPlayback();
+        setCurrentBattle(null);
+      }
+      battleActionInFlightRef.current = false;
     }
   };
 
@@ -510,7 +672,8 @@ export default function App() {
     return (
       <BattleScreen
         currentBattle={currentBattle}
-        user={user}
+        isBattleEnding={Boolean(pendingVictory)}
+        playback={playback}
         showSwitchPanel={showSwitchPanel}
         setShowSwitchPanel={setShowSwitchPanel}
         onAttack={handleAttack}
@@ -542,56 +705,43 @@ export default function App() {
   }
 
   // PANTALLA 1: LOGIN / REGISTRO
-  return (
-    <View style={styles.container}>
-      <Text style={styles.title}>PokéBattle TFG</Text>
+  return <LoginScreen onLogin={handleLogin} onRegister={handleRegister} />;
+}
 
-      {showRegister ? (
-        <>
-          <TextInput style={styles.input} placeholder="Nombre de entrenador" value={regUsername} onChangeText={setRegUsername} autoCapitalize="none" />
-          <TextInput style={styles.input} placeholder="Email" value={regEmail} onChangeText={setRegEmail} autoCapitalize="none" keyboardType="email-address" />
-          <TextInput style={styles.input} placeholder="Contraseña" value={regPassword} onChangeText={setRegPassword} secureTextEntry />
-          <TextInput style={styles.input} placeholder="Confirmar contraseña" value={regConfirmPassword} onChangeText={setRegConfirmPassword} secureTextEntry />
-          {loading
-            ? <ActivityIndicator size="large" color="#ff5a5f" />
-            : <TouchableOpacity style={styles.button} onPress={handleRegister}><Text style={styles.buttonText}>REGISTRARSE</Text></TouchableOpacity>
-          }
-          <TouchableOpacity onPress={() => setShowRegister(false)} style={{ marginTop: 16 }}>
-            <Text style={styles.toggleText}>¿Ya tienes cuenta? <Text style={styles.toggleLink}>Iniciar sesión</Text></Text>
-          </TouchableOpacity>
-        </>
-      ) : (
-        <>
-          <TextInput style={styles.input} placeholder="Email" value={email} onChangeText={setEmail} autoCapitalize="none" />
-          <TextInput style={styles.input} placeholder="Contraseña" value={password} onChangeText={setPassword} secureTextEntry />
-          {loading
-            ? <ActivityIndicator size="large" color="#ff5a5f" />
-            : <TouchableOpacity style={styles.button} onPress={handleLogin}><Text style={styles.buttonText}>ENTRAR</Text></TouchableOpacity>
-          }
-          <TouchableOpacity onPress={() => setShowRegister(true)} style={{ marginTop: 16 }}>
-            <Text style={styles.toggleText}>¿No tienes cuenta? <Text style={styles.toggleLink}>Regístrate aquí</Text></Text>
-          </TouchableOpacity>
-        </>
-      )}
+function AppShell() {
+  const { activateAudio } = useMusic();
+
+  return (
+    <View
+      style={styles.appRoot}
+      onStartShouldSetResponderCapture={() => {
+        activateAudio();
+        return false;
+      }}
+    >
+      <View style={styles.audioBar}>
+        <AudioControls />
+      </View>
+      <AppContent />
     </View>
   );
 }
 
+export default function App() {
+  return (
+    <MusicProvider>
+      <AppShell />
+    </MusicProvider>
+  );
+}
+
 const styles = StyleSheet.create({
-  container: { flex: 1, backgroundColor: '#f5f5f5', alignItems: 'center', justifyContent: 'center', padding: 20 },
-  title: {
-    fontSize: 38,
-    fontWeight: '900',
-    color: '#2778C4',
-    marginBottom: 40,
-    textAlign: 'center',
-    textShadowColor: '#F5C94D',
-    textShadowOffset: { width: 2, height: 3 },
-    textShadowRadius: 3,
+  appRoot: { flex: 1, backgroundColor: THEME.appBg },
+  audioBar: {
+    alignItems: 'flex-end',
+    height: 54,
+    justifyContent: 'center',
+    paddingHorizontal: 12,
+    zIndex: 1,
   },
-  input: { width: '100%', height: 50, backgroundColor: '#fff', borderRadius: 10, paddingHorizontal: 15, marginBottom: 20, borderWidth: 1, borderColor: '#ddd' },
-  button: { width: '100%', height: 50, backgroundColor: '#ff5a5f', borderRadius: 10, alignItems: 'center', justifyContent: 'center' },
-  buttonText: { color: '#fff', fontSize: 18, fontWeight: 'bold' },
-  toggleText: { color: '#555', fontSize: 14 },
-  toggleLink: { color: '#ff5a5f', fontWeight: 'bold' },
 });
