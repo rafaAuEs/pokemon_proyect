@@ -2,6 +2,8 @@ import React, { useState } from 'react';
 import {
   ActivityIndicator,
   Image,
+  KeyboardAvoidingView,
+  Platform,
   Pressable,
   ScrollView,
   StyleSheet,
@@ -111,64 +113,70 @@ export default function LoginScreen({ onLogin, onRegister }) {
 
   return (
     <LinearGradient colors={[THEME.red, '#5E1406', THEME.appBgDeep]} style={styles.container}>
-      <ScrollView contentContainerStyle={styles.scroll} keyboardShouldPersistTaps="handled">
-        <View style={styles.card}>
-          <Image
-            source={require('../assets/logo.png')}
-            style={styles.logo}
-            resizeMode="contain"
-            accessibilityLabel="PokéBattle"
-          />
-          <Text style={styles.subtitle}>
-            {isRegister ? 'Crea tu cuenta de entrenador' : '¡Bienvenido de nuevo, entrenador!'}
-          </Text>
+      <KeyboardAvoidingView
+        style={styles.keyboardAvoiding}
+        behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
+      >
+        <ScrollView contentContainerStyle={styles.scroll} keyboardShouldPersistTaps="handled">
+          <View style={styles.card}>
+            <Image
+              source={require('../assets/logo.png')}
+              style={styles.logo}
+              resizeMode="contain"
+              accessibilityLabel="PokéBattle"
+            />
+            <Text style={styles.subtitle}>
+              {isRegister ? 'Crea tu cuenta de entrenador' : '¡Bienvenido de nuevo, entrenador!'}
+            </Text>
 
-          <View style={styles.tabs} accessibilityRole="tablist">
-            <Tab label="Entrar" active={!isRegister} onPress={() => switchMode('login')} />
-            <Tab label="Crear cuenta" active={isRegister} onPress={() => switchMode('register')} />
-          </View>
-
-          {isRegister ? (
-            <>
-              <Field label="Nombre de entrenador" value={username} onChangeText={setUsername} autoCapitalize="none" />
-              <Field label="Email" value={regEmail} onChangeText={setRegEmail} autoCapitalize="none" keyboardType="email-address" />
-              <Field label="Contraseña" value={regPassword} onChangeText={setRegPassword} secure />
-              <Field label="Confirmar contraseña" value={confirm} onChangeText={setConfirm} secure onSubmitEditing={submit} />
-            </>
-          ) : (
-            <>
-              <Field label="Email" value={email} onChangeText={setEmail} autoCapitalize="none" keyboardType="email-address" />
-              <Field label="Contraseña" value={password} onChangeText={setPassword} secure error={Boolean(error)} onSubmitEditing={submit} />
-            </>
-          )}
-
-          {error ? (
-            <View style={styles.errorRow} accessibilityLiveRegion="polite">
-              <Text style={styles.errorText}>⚠ {error}</Text>
+            <View style={styles.tabs} accessibilityRole="tablist">
+              <Tab label="Entrar" active={!isRegister} onPress={() => switchMode('login')} />
+              <Tab label="Crear cuenta" active={isRegister} onPress={() => switchMode('register')} />
             </View>
-          ) : null}
-          {notice ? <Text style={styles.noticeText}>{notice}</Text> : null}
 
-          {loading ? (
-            <ActivityIndicator size="large" color={THEME.yellow} style={styles.loader} />
-          ) : (
-            <Pressable
-              accessibilityRole="button"
-              onPress={submit}
-              style={({ pressed, focused }) => [styles.button, pressed && styles.buttonPressed, focused && styles.focusRing]}
-            >
-              <Text style={styles.buttonText}>{isRegister ? 'CREAR CUENTA' : 'ENTRAR'}</Text>
-            </Pressable>
-          )}
-          <Text style={styles.footnote}>Tu equipo y tu progreso se guardan en tu cuenta.</Text>
-        </View>
-      </ScrollView>
+            {isRegister ? (
+              <>
+                <Field label="Nombre de entrenador" value={username} onChangeText={setUsername} autoCapitalize="none" />
+                <Field label="Email" value={regEmail} onChangeText={setRegEmail} autoCapitalize="none" keyboardType="email-address" />
+                <Field label="Contraseña" value={regPassword} onChangeText={setRegPassword} secure />
+                <Field label="Confirmar contraseña" value={confirm} onChangeText={setConfirm} secure onSubmitEditing={submit} />
+              </>
+            ) : (
+              <>
+                <Field label="Email" value={email} onChangeText={setEmail} autoCapitalize="none" keyboardType="email-address" />
+                <Field label="Contraseña" value={password} onChangeText={setPassword} secure error={Boolean(error)} onSubmitEditing={submit} />
+              </>
+            )}
+
+            {error ? (
+              <View style={styles.errorRow} accessibilityLiveRegion="polite">
+                <Text style={styles.errorText}>⚠ {error}</Text>
+              </View>
+            ) : null}
+            {notice ? <Text style={styles.noticeText}>{notice}</Text> : null}
+
+            {loading ? (
+              <ActivityIndicator size="large" color={THEME.yellow} style={styles.loader} />
+            ) : (
+              <Pressable
+                accessibilityRole="button"
+                onPress={submit}
+                style={({ pressed, focused }) => [styles.button, pressed && styles.buttonPressed, focused && styles.focusRing]}
+              >
+                <Text style={styles.buttonText}>{isRegister ? 'CREAR CUENTA' : 'ENTRAR'}</Text>
+              </Pressable>
+            )}
+            <Text style={styles.footnote}>Tu equipo y tu progreso se guardan en tu cuenta.</Text>
+          </View>
+        </ScrollView>
+      </KeyboardAvoidingView>
     </LinearGradient>
   );
 }
 
 const styles = StyleSheet.create({
   container: { flex: 1 },
+  keyboardAvoiding: { flex: 1 },
   scroll: { flexGrow: 1, alignItems: 'center', justifyContent: 'center', padding: 20 },
   card: {
     width: '100%',
